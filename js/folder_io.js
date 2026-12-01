@@ -3,6 +3,7 @@
 //    → ComfyUI의 "N번 실행"이나 아래 "Run remaining" 버튼으로 폴더를 순서대로 처리
 //  - 노드 아래에 진행 상황 표시: "Next 3 / 25 · photo.png" / "All done (25/25)"
 //  - 버튼: ▶ Run remaining (남은 장수만큼 한 번에 대기열에 넣기), ⟲ Reset (index 0으로)
+//  - folder 칸 아래 [📁 Choose folder…]: 폴더 선택 창 (Load / Save 노드 모두)
 //  - 마지막 이미지까지 끝나면 알림 (화면 알림 + 소리 + 탭 제목 ✅ + 다른 창을 보고 있으면 바탕화면 알림)
 
 import { app } from "../../scripts/app.js";
@@ -66,6 +67,156 @@ function statusText(node) {
     if (idx >= f.count) return { text: `All done (${f.count}/${f.count}). Reset to start again.`, color: "#4ade80" };
     const name = f.files?.[idx] ?? "";
     return { text: `Next ${idx + 1} / ${f.count} · ${name}`, color: "#93c5fd" };
+}
+
+// ───────────────────────── 폴더 선택 창 ─────────────────────────
+// 브라우저는 보안상 실제 폴더 경로를 알려주지 않아서, ComfyUI 서버가 읽은 폴더 목록을 보여줍니다.
+// 폴더를 클릭하면 안으로 들어가고, [Select this folder]로 지금 보고 있는 폴더를 고릅니다.
+const FB_CSS = `
+.sy-fb-overlay { position:fixed; inset:0; z-index:10005; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; font-family:sans-serif; }
+.sy-fb { width:min(620px,94vw); height:min(560px,90vh); display:flex; flex-direction:column; gap:8px; padding:14px; box-sizing:border-box;
+  border-radius:10px; background:var(--comfy-menu-bg,#2b2b2b); color:var(--fg-color,#ddd); border:1px solid var(--border-color,#555);
+  box-shadow:0 10px 40px rgba(0,0,0,.5); font-size:13px; }
+.sy-fb-head { display:flex; align-items:center; } .sy-fb-head h3 { flex:1; margin:0; font-size:15px; }
+.sy-fb-x { border:none; background:transparent; color:inherit; font-size:18px; cursor:pointer; }
+.sy-fb-row { display:flex; gap:6px; align-items:center; }
+.sy-fb-path { flex:1; min-width:0; padding:7px 8px; border-radius:6px; box-sizing:border-box; font-size:13px;
+  color:var(--input-text,#ddd); background:var(--comfy-input-bg,#1e1e1e); border:1px solid var(--border-color,#555); }
+.sy-fb-btn { padding:6px 12px; border-radius:6px; cursor:pointer; color:inherit; white-space:nowrap;
+  border:1px solid var(--border-color,#555); background:transparent; font-size:13px; }
+.sy-fb-btn:hover:not(:disabled) { border-color:#60a5fa; } .sy-fb-btn:disabled { opacity:.4; cursor:default; }
+.sy-fb-btn.primary { background:#3b82f6; border-color:#3b82f6; color:#fff; }
+.sy-fb-roots { display:flex; flex-wrap:wrap; gap:6px; }
+.sy-fb-root { padding:3px 10px; border-radius:12px; cursor:pointer; font-size:12px; color:inherit;
+  border:1px solid var(--border-color,#555); background:rgba(0,0,0,.25); }
+.sy-fb-root:hover { border-color:#60a5fa; }
+.sy-fb-list { flex:1; min-height:0; overflow-y:auto; border-radius:6px; border:1px solid var(--border-color,#555); background:var(--comfy-input-bg,#1e1e1e); }
+.sy-fb-item { display:flex; align-items:center; gap:8px; padding:7px 10px; cursor:pointer; border-bottom:1px solid rgba(255,255,255,.05); }
+.sy-fb-item:hover { background:rgba(96,165,250,.15); }
+.sy-fb-empty { padding:16px; text-align:center; opacity:.6; }
+.sy-fb-info { font-size:12px; color:#93c5fd; min-height:16px; } .sy-fb-info.err { color:#f87171; }
+.sy-fb-foot { display:flex; gap:8px; align-items:center; } .sy-fb-foot .sp { flex:1; }
+`;
+function fbEl(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+}
+const LAST_KEY = "sy-folder-browser-last";
+
+function openFolderBrowser({ title, start, allowNewFolder, showImages, onSelect }) {
+    if (!document.getElementById("sy-fb-css")) {
+        const st = fbEl("style"); st.id = "sy-fb-css"; st.textContent = FB_CSS; document.head.appendChild(st);
+    }
+    const overlay = fbEl("div", "sy-fb-overlay");
+    const box = fbEl("div", "sy-fb");
+    const head = fbEl("div", "sy-fb-head"); head.appendChild(fbEl("h3", "", title));
+    const x = fbEl("button", "sy-fb-x", "✕"); head.appendChild(x);
+    const row = fbEl("div", "sy-fb-row");
+    const up = fbEl("button", "sy-fb-btn", "↑ Up");
+    const pathIn = fbEl("input", "sy-fb-path"); pathIn.type = "text"; pathIn.placeholder = "Type a path and press Enter";
+    const go = fbEl("button", "sy-fb-btn", "Go");
+    row.append(up, pathIn, go);
+    const roots = fbEl("div", "sy-fb-roots");
+    const list = fbEl("div", "sy-fb-list");
+    const info = fbEl("div", "sy-fb-info");
+    const foot = fbEl("div", "sy-fb-foot");
+    const mk = fbEl("button", "sy-fb-btn", "+ New folder");
+    const cancel = fbEl("button", "sy-fb-btn", "Cancel");
+    const pick = fbEl("button", "sy-fb-btn primary", "Select this folder");
+    if (allowNewFolder) foot.appendChild(mk);
+    foot.append(fbEl("span", "sp"), cancel, pick);
+    box.append(head, row, roots, list, info, foot);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    let cur = { path: "", parent: "" };
+    const close = () => overlay.remove();
+    x.onclick = cancel.onclick = close;
+    overlay.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); });
+    overlay.addEventListener("keyup", (e) => e.stopPropagation());
+
+    async function load(path) {
+        let data;
+        try {
+            const res = await api.fetchApi(`/sy/list_dirs?path=${encodeURIComponent(path ?? "")}`);
+            data = await res.json();
+        } catch (e) {
+            info.textContent = "Could not read folders from the ComfyUI server."; info.className = "sy-fb-info err";
+            return;
+        }
+        roots.replaceChildren(...(data.roots || []).map((r) => {
+            const b = fbEl("button", "sy-fb-root", r.name); b.title = r.path; b.onclick = () => load(r.path); return b;
+        }));
+        if (data.error) {
+            info.textContent = data.error; info.className = "sy-fb-info err";
+            if (!cur.path) list.replaceChildren(fbEl("div", "sy-fb-empty", "Pick a drive or folder above."));
+            return;
+        }
+        cur = data;
+        pathIn.value = data.path;
+        up.disabled = !data.path;
+        pick.disabled = !data.path;
+        mk.disabled = !data.path;
+        info.className = "sy-fb-info";
+        info.textContent = !data.path ? "Pick a drive or folder above."
+            : showImages ? `${data.images} image${data.images === 1 ? "" : "s"} in this folder` : "";
+        if (!data.path) { list.replaceChildren(fbEl("div", "sy-fb-empty", "Pick a drive or folder above.")); return; }
+        if (!data.dirs.length) { list.replaceChildren(fbEl("div", "sy-fb-empty", "No subfolders.")); return; }
+        list.replaceChildren(...data.dirs.map((d) => {
+            const it = fbEl("div", "sy-fb-item");
+            it.append(fbEl("span", "", "📁"), fbEl("span", "", d));
+            it.onclick = () => load(joinPath(data.path, d));
+            return it;
+        }));
+        list.scrollTop = 0;
+    }
+    const joinPath = (a, b) => (/[\\/]$/.test(a) ? a + b : a + (a.includes("\\") ? "\\" : "/") + b);
+
+    up.onclick = () => load(cur.parent || "");
+    go.onclick = () => load(pathIn.value);
+    pathIn.addEventListener("keydown", (e) => { if (e.key === "Enter") load(pathIn.value); });
+    pick.onclick = () => {
+        if (!cur.path) return;
+        try { localStorage.setItem(LAST_KEY, cur.path); } catch { /* 무시 */ }
+        onSelect(cur.path);
+        close();
+    };
+    mk.onclick = async () => {
+        const name = window.prompt("New folder name");
+        if (!name) return;
+        const res = await api.fetchApi("/sy/make_dir", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: cur.path, name }),
+        });
+        const data = await res.json();
+        if (data.error) { info.textContent = data.error; info.className = "sy-fb-info err"; return; }
+        load(data.path);
+    };
+
+    let first = String(start ?? "").trim();
+    if (!first) { try { first = localStorage.getItem(LAST_KEY) || ""; } catch { first = ""; } }
+    load(first);
+}
+
+// 노드의 folder 칸 바로 아래에 [📁 Choose folder…] 버튼 넣기
+function addChooseButton(node, opts) {
+    const folderW = widgetOf(node, "folder");
+    if (!folderW) return;
+    const btn = node.addWidget("button", "📁 Choose folder…", null, () => openFolderBrowser({
+        ...opts,
+        start: folderW.value,
+        onSelect: (path) => {
+            folderW.value = path;
+            folderW.callback?.(path);   // 목록 다시 확인 등
+            redraw(node);
+        },
+    }), { serialize: false });
+    btn.serialize = false;              // 워크플로 저장·실행 요청에서 제외
+    // folder 칸 바로 아래로 옮기기
+    node.widgets.splice(node.widgets.indexOf(btn), 1);
+    node.widgets.splice(node.widgets.indexOf(folderW) + 1, 0, btn);
 }
 
 // ───────────────────────── 끝났을 때 알림 ─────────────────────────
@@ -153,6 +304,15 @@ app.registerExtension({
     },
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
+        if (nodeData.name === "SYSaveImage") {
+            const orig = nodeType.prototype.onNodeCreated;
+            nodeType.prototype.onNodeCreated = function () {
+                const r = orig?.apply(this, arguments);
+                addChooseButton(this, { title: "Choose save folder", showImages: false, allowNewFolder: true });
+                return r;
+            };
+            return;
+        }
         if (nodeData.name !== LOADER) return;
 
         const origCreated = nodeType.prototype.onNodeCreated;
@@ -199,11 +359,14 @@ app.registerExtension({
                 const n = remaining(node);
                 if (n > 0) app.queuePrompt(0, n);
             }, { serialize: false });
-            node.addWidget("button", "⟲ Reset to first image", null, () => {
+            node.__syRunBtn.serialize = false;
+            const resetBtn = node.addWidget("button", "⟲ Reset to first image", null, () => {
                 const w = widgetOf(node, "index");
                 if (w) w.value = 0;
                 refreshFolder(node);
             }, { serialize: false });
+            resetBtn.serialize = false;
+            addChooseButton(node, { title: "Choose image folder", showImages: true, allowNewFolder: false });
 
             node.setSize([Math.max(node.size[0], 340), node.computeSize()[1]]);
             refreshFolder(node);

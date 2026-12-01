@@ -63,6 +63,7 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 
 ### SY Load Image Folder
 - `folder`: 이미지 폴더 경로 (예: `D:\images\to_upscale`). 탐색기에서 복사한 따옴표 붙은 경로도 됩니다.
+- **📁 Choose folder…**: 클릭으로 폴더를 고르는 창 (드라이브 → 폴더 클릭으로 이동 → Select this folder). 폴더 안 이미지 개수도 표시.
 - `index`: 다음에 처리할 순번 (0부터). 이름순 정렬, `img2`가 `img10`보다 앞.
 - `after_run`: `next image` = 실행할 때마다 index가 1씩 올라감 / `stay` = 그대로
 - **▶ Run remaining (N)**: 남은 장수만큼 한 번에 대기열에 넣기 / **⟲ Reset to first image**: index를 0으로
@@ -73,6 +74,7 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 
 ### SY Save Image
 - `folder`: 저장 폴더 (비우면 ComfyUI output 폴더). 없으면 자동으로 만듭니다.
+- **📁 Choose folder…**: 클릭으로 저장 폴더 고르기. 창 안에서 **+ New folder**로 새 폴더도 만들 수 있습니다.
 - `filename` 입력에 Load Image Folder의 `filename`을 연결하면 **원래 이름 + suffix**로 저장 (예: `photo_4K.png`)
 - `format`: png / jpg / webp, `quality`: jpg·webp 품질
 - `if_exists`: 같은 이름이 있을 때 `add number`(_1, _2…) / `overwrite` / `skip`

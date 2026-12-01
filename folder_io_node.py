@@ -225,7 +225,81 @@ class SYSaveImage:
         return {"filename": fn, "subfolder": "", "type": "temp"}
 
 
-# ───────────────────────── 화면용: 폴더 이미지 개수 확인 ─────────────────────────
+# ───────────────────────── 화면용: 폴더 선택 창 ─────────────────────────
+# 브라우저는 보안상 폴더의 실제 경로를 알려주지 않기 때문에,
+# ComfyUI 서버가 폴더 목록을 읽어 화면의 "폴더 선택 창"에 보여줍니다.
+# (폴더 이름과 이미지 개수만 보여주고, 파일 내용은 읽지 않습니다)
+
+def list_roots():
+    """시작 위치 목록: (Windows) 드라이브, 홈, ComfyUI input/output"""
+    roots = []
+    if os.name == "nt":
+        import string
+        for c in string.ascii_uppercase:
+            d = f"{c}:\\"
+            if os.path.exists(d):
+                roots.append({"name": f"{c}:", "path": d})
+    else:
+        roots.append({"name": "/", "path": "/"})
+    home = os.path.expanduser("~")
+    roots.append({"name": "Home", "path": home})
+    try:
+        roots.append({"name": "ComfyUI input", "path": folder_paths.get_input_directory()})
+    except Exception:
+        pass
+    roots.append({"name": "ComfyUI output", "path": folder_paths.get_output_directory()})
+    return roots
+
+
+def list_dirs(path):
+    """path 안의 하위 폴더 목록과 이미지 개수"""
+    path = clean_folder(path)
+    if not path:
+        return {"path": "", "parent": None, "dirs": [], "images": 0, "roots": list_roots()}
+    path = os.path.abspath(path)
+    if not os.path.isdir(path):
+        return {"error": f"Folder not found: {path}", "roots": list_roots()}
+    try:
+        entries = os.listdir(path)
+    except PermissionError:
+        return {"error": f"No permission to open: {path}", "roots": list_roots()}
+    dirs = []
+    for n in entries:
+        if n.startswith(".") or n.startswith("$"):
+            continue
+        full = os.path.join(path, n)
+        try:
+            if os.path.isdir(full):
+                dirs.append(n)
+        except OSError:
+            continue
+    dirs.sort(key=_natural_key)
+    # 위 폴더 ("" = 드라이브·시작 위치 목록으로)
+    stripped = path.rstrip("\\/") or path
+    parent = os.path.dirname(stripped)
+    if os.name == "nt" and len(parent) == 2 and parent[1] == ":":
+        parent += "\\"
+    if not parent or os.path.abspath(parent) == path:
+        parent = ""
+    return {"path": path, "parent": parent, "dirs": dirs, "images": len(list_images(path)), "roots": list_roots()}
+
+
+def make_dir(path, name):
+    """새 폴더 만들기 (저장 폴더 고를 때)"""
+    name = safe_name(name)
+    if not name:
+        return {"error": "Enter a folder name."}
+    target = os.path.join(clean_folder(path), name)
+    try:
+        os.makedirs(target, exist_ok=False)
+    except FileExistsError:
+        return {"error": f"Already exists: {name}"}
+    except OSError as e:
+        return {"error": str(e)}
+    return {"path": target}
+
+
+# ───────────────────────── 화면용 서버 주소 ─────────────────────────
 try:
     from server import PromptServer
     from aiohttp import web
@@ -236,5 +310,14 @@ try:
         f = clean_folder(folder)
         names = list_images(f)
         return web.json_response({"exists": os.path.isdir(f), "count": len(names), "files": names[:2000]})
+
+    @PromptServer.instance.routes.get("/sy/list_dirs")
+    async def _sy_list_dirs(request):
+        return web.json_response(list_dirs(request.query.get("path", "")))
+
+    @PromptServer.instance.routes.post("/sy/make_dir")
+    async def _sy_make_dir(request):
+        body = await request.json()
+        return web.json_response(make_dir(body.get("path", ""), body.get("name", "")))
 except Exception as e:  # 서버 없이 테스트할 때
-    print(f"[SY] folder_count route not registered: {e}")
+    print(f"[SY] folder routes not registered: {e}")
