@@ -57,3 +57,23 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 - 현재 고른 Name이 Filter 밖이 되어도 지워지지 않고 `(current, filtered out)`으로 맨 위에 남습니다.
 - Filter는 목록 표시에만 영향이 있고, 실행 결과와는 무관합니다.
 - 우클릭 메뉴: (Get) **Go to SY Set** / (Set) **Go to SY Get**
+
+## SY Load Image Folder / SY Save Image
+폴더의 이미지를 한 장씩 순서대로 처리하고, 결과를 원하는 폴더에 저장합니다. (예: 폴더 일괄 업스케일)
+
+### SY Load Image Folder
+- `folder`: 이미지 폴더 경로 (예: `D:\images\to_upscale`). 탐색기에서 복사한 따옴표 붙은 경로도 됩니다.
+- `index`: 다음에 처리할 순번 (0부터). 이름순 정렬, `img2`가 `img10`보다 앞.
+- `after_run`: `next image` = 실행할 때마다 index가 1씩 올라감 / `stay` = 그대로
+- **▶ Run remaining (N)**: 남은 장수만큼 한 번에 대기열에 넣기 / **⟲ Reset to first image**: index를 0으로
+- 노드 아래에 진행 상황 표시: `Next 3 / 25 · photo.png` → 끝나면 `All done (25/25)`
+- 마지막 장을 넘으면 처음으로 돌아가지 않고 멈춥니다.
+- 출력: `image`, `mask`(투명 PNG의 알파), `filename`(확장자 없는 원래 이름), `index`, `count`
+- 지원 형식: png, jpg, jpeg, webp, bmp, tif, tiff
+
+### SY Save Image
+- `folder`: 저장 폴더 (비우면 ComfyUI output 폴더). 없으면 자동으로 만듭니다.
+- `filename` 입력에 Load Image Folder의 `filename`을 연결하면 **원래 이름 + suffix**로 저장 (예: `photo_4K.png`)
+- `format`: png / jpg / webp, `quality`: jpg·webp 품질
+- `if_exists`: 같은 이름이 있을 때 `add number`(_1, _2…) / `overwrite` / `skip`
+- 투명도(알파)가 있는 이미지는 png·webp에서 유지됩니다. 노드에 작은 미리보기가 표시됩니다.
