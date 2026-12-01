@@ -77,3 +77,12 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 - `format`: png / jpg / webp, `quality`: jpg·webp 품질
 - `if_exists`: 같은 이름이 있을 때 `add number`(_1, _2…) / `overwrite` / `skip`
 - 투명도(알파)가 있는 이미지는 png·webp에서 유지됩니다. 노드에 작은 미리보기가 표시됩니다.
+
+### 끝났을 때 알림
+- 마지막 이미지까지 처리가 끝나면: 화면 알림 + 짧은 알림음 + 탭 제목에 ✅
+- 다른 창을 보고 있으면 바탕화면 알림도 뜹니다 (처음 ▶ Run remaining을 누를 때 브라우저가 허락을 물어봄)
+- 처리 중 오류로 멈추면: 몇 번째 이미지(파일 이름)에서 멈췄는지 오류 알림 + ⚠️
+
+### 예제 워크플로
+`example_workflows/SY_Folder_Batch_Upscale_SeedVR2_4K.json` — SeedVR2 4K 폴더 일괄 업스케일.
+ComfyUI 메뉴의 **템플릿(Workflow Templates)**에서 `SY_comfyUI` 항목으로도 열 수 있습니다.
