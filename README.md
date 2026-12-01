@@ -67,7 +67,8 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 - `index`: 다음에 처리할 순번 (0부터). 이름순 정렬, `img2`가 `img10`보다 앞.
 - `after_run`: `next image` = 실행할 때마다 index가 1씩 올라감 / `stay` = 그대로
 - **▶ Run remaining (N)**: 남은 장수만큼 한 번에 대기열에 넣기 / **⟲ Reset to first image**: index를 0으로
-- 노드 아래에 진행 상황 표시: `Next 3 / 25 · photo.png` → 끝나면 `All done (25/25)`
+- 노드 아래에 **진행 게이지**와 숫자(`3 / 25`), 지금 처리 중인 파일 이름 표시. 제목줄에도 `· 3/25` 표시.
+  - 대기열에 넣은 수가 아니라 **실제로 처리된 장수** 기준 / 진하게 = 끝난 장, 연하게 = 처리 중인 장 / 다 끝나면 초록, 오류로 멈추면 주황
 - 마지막 장을 넘으면 처음으로 돌아가지 않고 멈춥니다.
 - 출력: `image`, `mask`(투명 PNG의 알파), `filename`(확장자 없는 원래 이름), `index`, `count`
 - 지원 형식: png, jpg, jpeg, webp, bmp, tif, tiff

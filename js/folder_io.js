@@ -1,7 +1,8 @@
 // SY Load Image Folder — 화면 쪽
 //  - 실행(Queue)할 때마다 index를 1씩 올림 (after_run = "next image"일 때)
 //    → ComfyUI의 "N번 실행"이나 아래 "Run remaining" 버튼으로 폴더를 순서대로 처리
-//  - 노드 아래에 진행 상황 표시: "Next 3 / 25 · photo.png" / "All done (25/25)"
+//  - 노드 아래에 진행 상황 + 게이지(끝난 장수 / 전체), 제목줄에도 "· 3/25" 표시
+//    (대기열에 넣은 수가 아니라 실제로 처리된 장수 기준)
 //  - 버튼: ▶ Run remaining (남은 장수만큼 한 번에 대기열에 넣기), ⟲ Reset (index 0으로)
 //  - folder 칸 아래 [📁 Choose folder…]: 폴더 선택 창 (Load / Save 노드 모두)
 //  - 마지막 이미지까지 끝나면 알림 (화면 알림 + 소리 + 탭 제목 ✅ + 다른 창을 보고 있으면 바탕화면 알림)
@@ -57,16 +58,64 @@ function updateButtons(node) {
     redraw(node);
 }
 
+// 진행 상황: "대기열에 넣은 수"가 아니라 "실제로 처리된 장수" 기준
+//   node.__syRun = { state: "queued" | "processing" | "done" | "stopped", idx, count, name, queued }
 function statusText(node) {
     const f = node.__syFolder;
     const idx = Number(widgetOf(node, "index")?.value) || 0;
+    const r = node.__syRun;
+    if (r) {
+        if (r.state === "queued") return { text: `Queued ${r.queued} image${r.queued === 1 ? "" : "s"}… waiting to start`, color: "#93c5fd" };
+        if (r.state === "processing") return { text: `Processing ${r.idx + 1} / ${r.count} · ${r.name}`, color: "#93c5fd" };
+        if (r.state === "done" && r.idx >= r.count - 1) return { text: `✅ All done (${r.count}/${r.count})`, color: "#4ade80" };
+        if (r.state === "done") return { text: `Done ${r.idx + 1} / ${r.count} · ${r.name}`, color: "#93c5fd" };
+        if (r.state === "stopped") return { text: `⚠️ Stopped on ${r.name} (${r.idx}/${r.count} done)`, color: "#fbbf24" };
+    }
     if (!f) return { text: "Checking folder…", color: "#9ca3af" };
     if (f.empty) return { text: "Enter a folder path.", color: "#9ca3af" };
     if (!f.exists) return { text: "Folder not found.", color: "#f87171" };
     if (!f.count) return { text: "No images in this folder.", color: "#fbbf24" };
-    if (idx >= f.count) return { text: `All done (${f.count}/${f.count}). Reset to start again.`, color: "#4ade80" };
+    if (idx >= f.count) return { text: `Reached the end (${f.count}/${f.count}). Reset to start again.`, color: "#4ade80" };
     const name = f.files?.[idx] ?? "";
-    return { text: `Next ${idx + 1} / ${f.count} · ${name}`, color: "#93c5fd" };
+    return { text: `Next ${idx + 1} / ${f.count} · ${name}`, color: "#9ca3af" };
+}
+
+// 게이지: 진하게 = 끝난 장수, 연하게 = 지금 처리 중인 장
+//   숫자는 처리 중이면 "지금 몇 번째 / 전체", 그 밖에는 "끝난 장수 / 전체"
+function gaugeInfo(node) {
+    const r = node.__syRun;
+    const f = node.__syFolder;
+    const count = r?.count || f?.count || 0;
+    const idx = Number(widgetOf(node, "index")?.value) || 0;
+    const base = { count, current: false, color: "#3b82f6" };
+    if (!r) { const d = Math.min(idx, count); return { ...base, done: d, label: d }; }
+    if (r.state === "queued") { const d = Math.min(r.start ?? 0, count); return { ...base, done: d, label: d }; }
+    if (r.state === "processing") return { ...base, done: r.idx, label: r.idx + 1, current: true };
+    if (r.state === "done") {
+        const d = r.idx + 1;
+        return { ...base, done: d, label: d, color: d >= count ? "#22c55e" : "#3b82f6" };
+    }
+    return { ...base, done: r.idx, label: r.idx, color: "#f59e0b" };   // stopped
+}
+
+// 제목줄에도 진행률 표시: "SY Load Image Folder · 3/6"
+const TITLE_SUFFIX = /\s·\s(?:✅ |⚠️ )?\d+\/\d+$/;
+function updateTitle(node) {
+    const base = String(node.title ?? "").replace(TITLE_SUFFIX, "");
+    const r = node.__syRun;
+    let suffix = "";
+    if (r && r.idx >= 0) {
+        if (r.state === "processing") suffix = ` · ${r.idx + 1}/${r.count}`;
+        else if (r.state === "done") suffix = r.idx >= r.count - 1 ? ` · ✅ ${r.count}/${r.count}` : ` · ${r.idx + 1}/${r.count}`;
+        else if (r.state === "stopped") suffix = ` · ⚠️ ${r.idx}/${r.count}`;
+    }
+    node.title = base + suffix;
+}
+
+function setRun(node, run) {
+    node.__syRun = run;
+    updateTitle(node);
+    redraw(node);
 }
 
 // ───────────────────────── 폴더 선택 창 ─────────────────────────
@@ -265,6 +314,16 @@ function notify(ok, summary, detail) {
     } catch { /* 바탕화면 알림을 쓸 수 없는 환경 */ }
 }
 
+function findLoader(execId) {
+    const g = app.graph;
+    if (!g) return null;
+    const id = String(execId ?? "");
+    const direct = g.getNodeById?.(Number(id)) ?? g.getNodeById?.(id);
+    if (direct && (direct.type === LOADER || direct.comfyClass === LOADER)) return direct;
+    const all = (g._nodes ?? g.nodes ?? []).filter((n) => n.type === LOADER || n.comfyClass === LOADER);
+    return all.length === 1 ? all[0] : null;
+}
+
 // 바탕화면 알림 허락 요청 (버튼을 누를 때 한 번만 물어봄)
 function askNotificationPermission() {
     try {
@@ -281,13 +340,17 @@ app.registerExtension({
             const p = d?.output?.sy_progress;
             if (!p || !d.prompt_id) return;
             const [idx, count, name] = p;
-            runs.set(d.prompt_id, { idx: Number(idx), count: Number(count), name });
+            const node = findLoader(d.display_node ?? d.node);
+            const r = { idx: Number(idx), count: Number(count), name, node };
+            runs.set(d.prompt_id, r);
+            if (node) setRun(node, { state: "processing", ...r });
         });
         api.addEventListener("execution_success", (e) => {
             const id = e.detail?.prompt_id;
             const r = runs.get(id);
             if (!r) return;
             runs.delete(id);
+            if (r.node) setRun(r.node, { state: "done", ...r });
             if (r.idx === r.count - 1) {
                 notify(true, "Folder batch finished", `All ${r.count} images are done.`);
             }
@@ -297,10 +360,16 @@ app.registerExtension({
             const r = runs.get(id);
             if (!r) return;
             runs.delete(id);
+            if (r.node) setRun(r.node, { state: "stopped", ...r });
             notify(false, "Folder batch stopped",
                 `Error at ${r.idx + 1} / ${r.count} (${r.name}): ${e.detail?.exception_message ?? ""}`.trim());
         });
-        api.addEventListener("execution_interrupted", (e) => runs.delete(e.detail?.prompt_id));
+        api.addEventListener("execution_interrupted", (e) => {
+            const id = e.detail?.prompt_id;
+            const r = runs.get(id);
+            runs.delete(id);
+            if (r?.node) setRun(r.node, { state: "stopped", ...r });
+        });
     },
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
@@ -357,12 +426,17 @@ app.registerExtension({
                 askNotificationPermission();
                 await refreshFolder(node);
                 const n = remaining(node);
-                if (n > 0) app.queuePrompt(0, n);
+                if (n > 0) {
+                    const start = Number(widgetOf(node, "index")?.value) || 0;
+                    setRun(node, { state: "queued", queued: n, start, idx: -1, count: node.__syFolder?.count ?? n });
+                    app.queuePrompt(0, n);
+                }
             }, { serialize: false });
             node.__syRunBtn.serialize = false;
             const resetBtn = node.addWidget("button", "⟲ Reset to first image", null, () => {
                 const w = widgetOf(node, "index");
                 if (w) w.value = 0;
+                setRun(node, null);
                 refreshFolder(node);
             }, { serialize: false });
             resetBtn.serialize = false;
@@ -377,6 +451,9 @@ app.registerExtension({
         const origConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function () {
             const r = origConfigure?.apply(this, arguments);
+            this.title = String(this.title ?? "").replace(TITLE_SUFFIX, "");   // 예전 진행률 표시 지우기
+            const min = this.computeSize();
+            if (this.size[1] < min[1] || this.size[0] < 300) this.setSize([Math.max(this.size[0], 340), Math.max(this.size[1], min[1])]);
             refreshFolder(this);
             return r;
         };
@@ -392,7 +469,7 @@ app.registerExtension({
         const origSize = nodeType.prototype.computeSize;
         nodeType.prototype.computeSize = function (out) {
             const size = origSize ? origSize.call(this, out) : [340, 120];
-            size[1] += 18;
+            size[1] += 46;   // 진행 문구 + 게이지
             return size;
         };
 
@@ -401,15 +478,42 @@ app.registerExtension({
             const r = origFg?.apply(this, arguments);
             if (this.flags?.collapsed) return r;
             const { text, color } = statusText(this);
+            const g = gaugeInfo(this);
+            const W = this.size[0], H = this.size[1];
             ctx.save();
+            // 1) 진행 문구 (파일 이름 등)
             ctx.font = "12px sans-serif";
             ctx.textAlign = "left";
+            ctx.textBaseline = "alphabetic";
             ctx.fillStyle = color;
             let t = text;
-            const maxW = this.size[0] - 20;
+            const maxW = W - 20;
             while (t.length > 4 && ctx.measureText(t).width > maxW) t = t.slice(0, -2);
             if (t !== text) t = t.slice(0, -1) + "…";
-            ctx.fillText(t, 10, this.size[1] - 7);
+            ctx.fillText(t, 10, H - 30);
+            // 2) 게이지 + 숫자
+            const x = 10, y = H - 22, w = W - 20, h = 16;
+            const round = (rx, ry, rw, rh) => {
+                ctx.beginPath();
+                if (ctx.roundRect) ctx.roundRect(rx, ry, rw, rh, 5); else ctx.rect(rx, ry, rw, rh);
+            };
+            ctx.fillStyle = "rgba(0,0,0,0.55)";
+            round(x, y, w, h); ctx.fill();
+            if (g.count > 0 && g.current) {          // 지금 처리 중인 장 (연하게)
+                ctx.fillStyle = "rgba(59,130,246,0.38)";
+                round(x, y, Math.max(6, w * Math.min(1, (g.done + 1) / g.count)), h); ctx.fill();
+            }
+            if (g.count > 0 && g.done > 0) {          // 끝난 장수 (진하게)
+                ctx.fillStyle = g.color;
+                round(x, y, Math.max(6, w * Math.min(1, g.done / g.count)), h); ctx.fill();
+            }
+            ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+            round(x + 0.5, y + 0.5, w - 1, h - 1); ctx.stroke();
+            ctx.font = "bold 11px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "#fff";
+            ctx.fillText(g.count > 0 ? `${g.label} / ${g.count}` : "– / –", x + w / 2, y + h / 2 + 1);
             ctx.restore();
             return r;
         };
