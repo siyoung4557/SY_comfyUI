@@ -89,3 +89,6 @@ Preview Image 노드의 제목줄 오른쪽 위에 **Save** 버튼이 있습니�
 ### 예제 워크플로
 `example_workflows/SY_Folder_Batch_Upscale_SeedVR2_4K.json` — SeedVR2 4K 폴더 일괄 업스케일.
 ComfyUI 메뉴의 **템플릿(Workflow Templates)**에서 `SY_comfyUI` 항목으로도 열 수 있습니다.
+
+`example_workflows/SY_Krea2_TwoStage_1MP_to_3MP.json` — Krea 2 Turbo 2단계 생성(1MP로 구도 → 3MP로 마무리).
+필요한 커스텀 노드: **Two-Stage Sampler and Krea 2 Resolution Picker** (ComfyUI Manager에서 설치). 모델: krea2_turbo_fp8_scaled / qwen3vl_4b_fp8_scaled / qwen_image_vae
