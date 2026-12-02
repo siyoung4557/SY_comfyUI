@@ -3,7 +3,7 @@
 //  2) 버튼을 누르면 '다른 이름으로 저장' 창을 띄워서 원하는 폴더에 PNG 저장
 //     (마지막으로 저장한 폴더를 기억해서 다음엔 그 폴더에서 창이 열림)
 //  3) 혹시 제목줄 버튼이 안 눌리는 버전을 대비해, 노드 우클릭 메뉴에도 같은 기능 추가
-//  4) Save 왼쪽 [View]: 이미지를 브라우저 창 전체로 크게 보기
+//  4) Save 왼쪽 [View] 또는 노드 안 이미지 더블클릭: 이미지를 모니터 전체화면으로 크게 보기 (⛶로 브라우저 창 크기 전환)
 //     휠 = 확대/축소(마우스 위치 기준, Ctrl 필요 없음), 이미지를 끌어서 이동,
 //     이미지 밖 클릭·Esc·✕ = 닫기, 더블클릭 = 화면 맞춤 ↔ 100%, ← → = 다른 이미지(여러 장일 때)
 
@@ -144,7 +144,9 @@ function openViewer(node) {
     const zoomChip = mk("div", "sy-iv-chip", "");
     const xBtn = mk("button", "sy-iv-x", "✕");
     xBtn.title = "Close (Esc)";
-    bar.append(pageChip, zoomChip, xBtn);
+    const fsBtn = mk("button", "sy-iv-x", "⛶");
+    fsBtn.title = "Monitor full screen ↔ browser window";
+    bar.append(pageChip, zoomChip, fsBtn, xBtn);
     const msg = mk("div", "sy-iv-msg", "Loading…");
     const help = mk("div", "sy-iv-help",
         "Wheel: zoom · Drag image: move · Double-click: fit ↔ 100% · Click outside / Esc: close" +
@@ -171,6 +173,7 @@ function openViewer(node) {
         img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
         zoomChip.textContent = `${Math.round(scale * 100)}%`;
     }
+    let userZoomed = false;   // 직접 확대·이동했으면 화면 크기가 바뀌어도 맞춤을 다시 하지 않음
     function setScale(newScale, cx, cy) {   // (cx, cy) 지점을 기준으로 확대
         newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
         tx = cx - (cx - tx) * (newScale / scale);
@@ -179,6 +182,7 @@ function openViewer(node) {
         apply();
     }
     function fit() {
+        userZoomed = false;
         scale = fitScale();
         tx = (vw() - natW * scale) / 2;
         ty = (vh() - natH * scale) / 2;
@@ -203,7 +207,36 @@ function openViewer(node) {
     }
 
     // ── 닫기 ──
+    // ── 모니터 전체화면 (기본) ──
+    // 전체화면에서 Esc를 누르면 브라우저가 먼저 전체화면을 풀기 때문에,
+    // 전체화면이 풀리면 보기 창도 같이 닫음 (Esc 한 번으로 닫히게). ⛶로 창 크기로 바꿀 때는 닫지 않음.
+    let closed = false, toWindow = false;
+    const isFull = () => document.fullscreenElement === ov;
+    const enterFull = () => {
+        try {
+            const p = ov.requestFullscreen?.({ navigationUI: "hide" });
+            p?.catch?.(() => { /* 허락되지 않으면 브라우저 창 크기로 그대로 */ });
+        } catch { /* 지원하지 않는 브라우저 */ }
+    };
+    const onFsChange = () => {
+        fsBtn.textContent = isFull() ? "🗗" : "⛶";
+        if (!isFull() && !toWindow && wasFull) { close(); return; }
+        wasFull = isFull();
+        toWindow = false;
+        setTimeout(() => (userZoomed ? apply() : (natW && fit())), 50);
+    };
+    let wasFull = false;
+    document.addEventListener("fullscreenchange", onFsChange);
+    fsBtn.addEventListener("click", () => {
+        if (isFull()) { toWindow = true; document.exitFullscreen?.(); }
+        else enterFull();
+    });
+
     const close = () => {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener("fullscreenchange", onFsChange);
+        if (isFull()) document.exitFullscreen?.().catch?.(() => {});
         ov.remove();
         document.removeEventListener("keydown", onKey, true);
         window.removeEventListener("resize", onResize);
@@ -218,7 +251,7 @@ function openViewer(node) {
         else if (e.key === "ArrowRight" && items.length > 1) { e.preventDefault(); show(idx + 1); }
     };
     document.addEventListener("keydown", onKey, true);
-    const onResize = () => apply();
+    const onResize = () => (userZoomed ? apply() : (natW && fit()));
     window.addEventListener("resize", onResize);
 
     // ── 휠: 항상 확대/축소 (Ctrl 없이도), 마우스 위치 기준 ──
@@ -227,6 +260,7 @@ function openViewer(node) {
         e.stopPropagation();
         if (!natW) return;
         const r = ov.getBoundingClientRect();
+        userZoomed = true;
         setScale(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
 
@@ -238,7 +272,7 @@ function openViewer(node) {
         img.setPointerCapture?.(e.pointerId);
         img.classList.add("drag");
         const sx = e.clientX, sy = e.clientY, tx0 = tx, ty0 = ty;
-        const move = (ev) => { tx = tx0 + ev.clientX - sx; ty = ty0 + ev.clientY - sy; apply(); };
+        const move = (ev) => { userZoomed = true; tx = tx0 + ev.clientX - sx; ty = ty0 + ev.clientY - sy; apply(); };
         const up = () => {
             img.classList.remove("drag");
             img.removeEventListener("pointermove", move);
@@ -256,7 +290,7 @@ function openViewer(node) {
         const r = ov.getBoundingClientRect();
         const f = fitScale();
         if (Math.abs(scale - 1) < 0.01 && Math.abs(f - 1) > 0.01) fit();
-        else setScale(1, e.clientX - r.left, e.clientY - r.top);
+        else { userZoomed = true; setScale(1, e.clientX - r.left, e.clientY - r.top); }
     });
 
     // ── 이미지 밖(배경) 클릭 = 닫기 ──
@@ -267,6 +301,7 @@ function openViewer(node) {
         downOnBg = false;
     });
 
+    enterFull();   // 기본: 모니터 전체화면
     show(startIdx);
 }
 
@@ -475,6 +510,17 @@ app.registerExtension({
                 }
             }
             return origMouseDown?.apply(this, arguments);
+        };
+
+        // (3-2) 노드 안의 미리보기 이미지를 더블클릭하면 보기 창 열기
+        const origDbl = nodeType.prototype.onDblClick;
+        nodeType.prototype.onDblClick = function (e, pos) {
+            // 제목줄(y < 0)이 아닌 본문, 이미지가 있을 때만
+            if (pos && pos[1] > 0 && !(this.flags && this.flags.collapsed) && getCurrentImageInfo(this)) {
+                openViewer(this);
+                return true;
+            }
+            return origDbl?.apply(this, arguments);
         };
 
         // (4) 예비 수단: 노드 우클릭 메뉴에 'Save image as...' 추가
