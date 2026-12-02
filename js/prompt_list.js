@@ -57,6 +57,7 @@ const CSS = `
   background:transparent; color:inherit; cursor:pointer; }
 .sy-pl-menu button:hover { background:rgba(255,255,255,.1); }
 .sy-pl-menu button.danger { color:#f87171; }
+.sy-pl-menu button:disabled { opacity:.3; cursor:default; background:transparent; }
 
 .sy-pl-overlay { position:fixed; inset:0; z-index:10004; background:rgba(0,0,0,.5);
   display:flex; align-items:center; justify-content:center; font-family:sans-serif; }
@@ -140,16 +141,28 @@ function keepWheelInside(root) {
 }
 
 // ───────────────────────── 팝업들 ─────────────────────────
+// 메뉴 밖 클릭을 감지하는 함수 (메뉴를 새로 열거나 닫을 때 같이 정리)
+let menuOutside = null;
+
 function closeMenus() {
     document.querySelectorAll(".sy-pl-menu").forEach((m) => m.remove());
+    if (menuOutside) { document.removeEventListener("pointerdown", menuOutside, true); menuOutside = null; }
 }
 
+// entries: { label, action, danger, disabled, keepOpen }
+//  keepOpen = 눌러도 메뉴를 닫지 않음 (▲ ▼처럼 여러 번 누르는 항목)
 function showMenu(anchor, entries) {
     closeMenus();
     const menu = el("div", "sy-pl-menu");
     for (const en of entries) {
         const b = el("button", en.danger ? "danger" : "", en.label);
-        b.addEventListener("click", (e) => { e.stopPropagation(); closeMenus(); en.action(); });
+        b.disabled = !!en.disabled;
+        b.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (b.disabled) return;
+            if (!en.keepOpen) closeMenus();
+            en.action();
+        });
         menu.appendChild(b);
     }
     document.body.appendChild(menu);
@@ -159,12 +172,10 @@ function showMenu(anchor, entries) {
     if (top + mh > window.innerHeight - 8) top = r.top - mh - 4;
     menu.style.left = Math.max(8, left) + "px";
     menu.style.top = Math.max(8, top) + "px";
-    setTimeout(() => {
-        const off = (e) => {
-            if (!menu.contains(e.target)) { closeMenus(); document.removeEventListener("pointerdown", off, true); }
-        };
-        document.addEventListener("pointerdown", off, true);
-    }, 0);
+    // 메뉴는 항상 버튼을 누른 "뒤"에 열리므로 바로 감지를 시작해도 안전
+    menuOutside = (e) => { if (!menu.contains(e.target)) closeMenus(); };
+    document.addEventListener("pointerdown", menuOutside, true);
+    return menu;
 }
 
 // 공통 창 틀. 바깥 클릭으로는 닫히지 않음 (X / Cancel / Esc로만 닫힘)
@@ -488,6 +499,34 @@ function createPromptListWidget(node, inputName) {
         app.graph?.setDirtyCanvas?.(true, true);
     };
 
+    // ⋮ 메뉴. ▲ ▼는 눌러도 메뉴가 닫히지 않고, 옮겨진 세트를 따라감 (끝에 닿으면 흐리게)
+    function openItemMenu(i, kebab) {
+        const it = state.items[i];
+        if (!it) return;
+        const n = state.items.length;
+        const move = (dir) => {
+            act(() => L.moveItem(state, i, dir));
+            const j = i + dir;
+            const k = list.querySelectorAll(".sy-pl-kebab")[j];
+            k?.closest(".sy-pl-item")?.scrollIntoView?.({ block: "nearest" });
+            if (k) openItemMenu(j, k);
+        };
+        showMenu(kebab, [
+            { label: "Copy Prompt", action: async () => {
+                const ok = await copyText(it.prompt);
+                showToast(ok ? "Copied" : "Copy failed");
+            } },
+            { label: "Edit", action: () => openEditor({
+                heading: "Edit Prompt", title: it.title, prompt: it.prompt,
+                onSave: (t, p) => act(() => L.editItem(state, i, t, p)),
+            }) },
+            { label: "▲", keepOpen: true, disabled: i === 0, action: () => move(-1) },
+            { label: "▼", keepOpen: true, disabled: i === n - 1, action: () => move(+1) },
+            { label: "Delete", danger: true,
+              action: () => openConfirmDelete(() => act(() => L.deleteItem(state, i))) },
+        ]);
+    }
+
     function render() {
         list.replaceChildren();
         const n = state.items.length;
@@ -521,21 +560,7 @@ function createPromptListWidget(node, inputName) {
             title.title = it.title;
             const kebab = el("button", "sy-pl-kebab", "⋮");
             kebab.title = "Menu";
-            kebab.addEventListener("click", (e) => {
-                e.stopPropagation();
-                const entries = [{ label: "Copy Prompt", action: async () => {
-                    const ok = await copyText(it.prompt);
-                    showToast(ok ? "Copied" : "Copy failed");
-                } }, { label: "Edit", action: () => openEditor({
-                    heading: "Edit Prompt", title: it.title, prompt: it.prompt,
-                    onSave: (t, p) => act(() => L.editItem(state, i, t, p)),
-                }) }];
-                if (i > 0) entries.push({ label: "▲", action: () => act(() => L.moveItem(state, i, -1)) });
-                if (i < n - 1) entries.push({ label: "▼", action: () => act(() => L.moveItem(state, i, +1)) });
-                entries.push({ label: "Delete", danger: true,
-                    action: () => openConfirmDelete(() => act(() => L.deleteItem(state, i))) });
-                showMenu(kebab, entries);
-            });
+            kebab.addEventListener("click", (e) => { e.stopPropagation(); openItemMenu(i, kebab); });
             head.append(title, kebab);
 
             const body = el("div", "sy-pl-body");
