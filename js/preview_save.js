@@ -119,6 +119,7 @@ const VIEWER_CSS = `
 `;
 
 function openViewer(node) {
+    if (document.querySelector(".sy-iv")) return;   // 이미 열려 있음 (더블클릭 이벤트가 두 번 오는 경우)
     const { items, idx: startIdx } = getImageList(node);
     if (!items.length) {
         alert("보여줄 이미지가 없습니다. 먼저 워크플로를 실행(Queue)해 주세요.");
@@ -148,10 +149,7 @@ function openViewer(node) {
     fsBtn.title = "Monitor full screen ↔ browser window";
     bar.append(pageChip, zoomChip, fsBtn, xBtn);
     const msg = mk("div", "sy-iv-msg", "Loading…");
-    const help = mk("div", "sy-iv-help",
-        "Wheel: zoom · Drag image: move · Double-click: fit ↔ 100% · Click outside / Esc: close" +
-        (items.length > 1 ? " · ← →: other images" : ""));
-    ov.append(img, msg, bar, help);
+    ov.append(img, msg, bar);
     document.body.appendChild(ov);
 
     let idx = startIdx;
@@ -438,8 +436,43 @@ async function saveImageAs(node) {
     }
 }
 
+// 노드 안 미리보기 이미지 더블클릭 → 보기 창
+// 새 ComfyUI에서는 미리보기 이미지가 "위젯"이라 노드의 onDblClick까지 오지 않아서,
+// 페이지 전체에서 더블클릭을 받아 마우스 아래 노드를 직접 찾습니다.
+function isPreviewNode(n) {
+    return !!n && (n.type === NODE_NAME || n.comfyClass === NODE_NAME);
+}
+function onPageDblClick(e) {
+    const c = app.canvas;
+    if (!c || document.querySelector(".sy-iv")) return;
+    let node = null;
+    // (가) 새 노드 디자인(Vue 노드): 노드가 HTML 요소 → 이미지 요소를 더블클릭했을 때만
+    const vueEl = e.target?.closest?.("[data-node-id]");
+    if (vueEl) {
+        if (e.target.tagName !== "IMG") return;
+        const id = vueEl.getAttribute("data-node-id");
+        const g = c.graph ?? app.graph;
+        node = g?.getNodeById?.(Number(id)) ?? g?.getNodeById?.(id);
+    } else if (e.target === c.canvas) {
+        // (나) 기본 캔버스: 마우스 위치의 노드, 제목줄이 아닌 본문일 때만
+        const [x, y] = c.convertEventToCanvasOffset?.(e) ?? [];
+        if (x === undefined) return;
+        const g = c.graph ?? app.graph;
+        node = g?.getNodeOnPos?.(x, y, c.visible_nodes);
+        if (!node || y - node.pos[1] <= 0 || node.flags?.collapsed) return;
+    }
+    if (!isPreviewNode(node) || !getCurrentImageInfo(node)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openViewer(node);
+}
+
 app.registerExtension({
     name: "SY.PreviewImage",
+
+    setup() {
+        document.addEventListener("dblclick", onPageDblClick, true);
+    },
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== NODE_NAME) return;
