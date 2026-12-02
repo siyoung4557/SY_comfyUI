@@ -3,6 +3,9 @@
 //  2) 버튼을 누르면 '다른 이름으로 저장' 창을 띄워서 원하는 폴더에 PNG 저장
 //     (마지막으로 저장한 폴더를 기억해서 다음엔 그 폴더에서 창이 열림)
 //  3) 혹시 제목줄 버튼이 안 눌리는 버전을 대비해, 노드 우클릭 메뉴에도 같은 기능 추가
+//  4) Save 왼쪽 [View]: 이미지를 브라우저 창 전체로 크게 보기
+//     Ctrl+휠 = 확대/축소(마우스 위치 기준), 휠 = 위아래 이동, 이미지를 끌어서 이동,
+//     이미지 밖 클릭·Esc·✕ = 닫기, 더블클릭 = 화면 맞춤 ↔ 100%, ← → = 다른 이미지(여러 장일 때)
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -25,6 +28,14 @@ function getButtonRect(node) {
     const x = node.size[0] - BTN_W - BTN_MARGIN;
     const y = -th + 5;
     return [x, y, BTN_W, h];
+}
+
+// View 버튼: Save 버튼 바로 왼쪽
+const VIEW_W = 48;
+const VIEW_GAP = 6;
+function getViewButtonRect(node) {
+    const [sx, y, , h] = getButtonRect(node);
+    return [sx - VIEW_GAP - VIEW_W, y, VIEW_W, h];
 }
 
 // 지금 노드에 표시 중인 이미지 정보 가져오기
@@ -61,6 +72,208 @@ function getCurrentImageInfo(node) {
         if (src && !src.startsWith("data:,")) return { url: src };
     }
     return null;
+}
+
+// 이미지 전체 목록과 지금 선택된 번호 (보기 창용)
+function getImageList(node) {
+    const lists = [];
+    try {
+        const out = app.nodeOutputs?.[String(node.id)];
+        if (out?.images?.length) lists.push(out.images);
+    } catch { /* 이전 버전 ComfyUI */ }
+    if (node.__saveImages?.length) lists.push(node.__saveImages);
+    if (Array.isArray(node.images) && node.images.length) lists.push(node.images);
+    for (const list of lists) {
+        const items = list.filter((it) => it && it.filename);
+        if (items.length) return { items, idx: pickIndex(node, items.length) };
+    }
+    const imgs = (Array.isArray(node.imgs) ? node.imgs : [])
+        .map((im) => im?.src).filter((src) => src && !src.startsWith("data:,"));
+    if (imgs.length) return { items: imgs.map((url) => ({ url })), idx: pickIndex(node, imgs.length) };
+    return { items: [], idx: 0 };
+}
+
+function imageUrl(info) {
+    if (info.url) return info.url;
+    const params = new URLSearchParams({
+        filename: info.filename, subfolder: info.subfolder || "", type: info.type || "temp",
+    });
+    return api.apiURL(`/view?${params.toString()}`);
+}
+
+// ───────────────────────── 이미지 보기 창 ─────────────────────────
+const VIEWER_CSS = `
+.sy-iv { position:fixed; inset:0; z-index:10010; background:rgba(0,0,0,.9); overflow:hidden; user-select:none; touch-action:none; }
+.sy-iv img { position:absolute; left:0; top:0; transform-origin:0 0; max-width:none; max-height:none; cursor:grab;
+  image-rendering:auto; box-shadow:0 0 0 1px rgba(255,255,255,.15); -webkit-user-drag:none; }
+.sy-iv img.drag { cursor:grabbing; }
+.sy-iv-bar { position:absolute; top:12px; right:12px; display:flex; gap:8px; align-items:center; z-index:2; }
+.sy-iv-chip { padding:5px 10px; border-radius:6px; background:rgba(0,0,0,.65); color:#e5e7eb;
+  border:1px solid rgba(255,255,255,.2); font:12px sans-serif; font-variant-numeric:tabular-nums; }
+.sy-iv-x { width:32px; height:32px; border-radius:6px; cursor:pointer; color:#fff; font-size:16px;
+  background:rgba(0,0,0,.65); border:1px solid rgba(255,255,255,.25); }
+.sy-iv-x:hover { border-color:#60a5fa; }
+.sy-iv-msg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); color:#cbd5e1; font:14px sans-serif; }
+.sy-iv-help { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); padding:5px 12px; border-radius:6px;
+  background:rgba(0,0,0,.55); color:#9ca3af; font:12px sans-serif; white-space:nowrap; pointer-events:none; }
+`;
+
+function openViewer(node) {
+    const { items, idx: startIdx } = getImageList(node);
+    if (!items.length) {
+        alert("보여줄 이미지가 없습니다. 먼저 워크플로를 실행(Queue)해 주세요.");
+        return;
+    }
+    if (!document.getElementById("sy-iv-css")) {
+        const st = document.createElement("style");
+        st.id = "sy-iv-css"; st.textContent = VIEWER_CSS;
+        document.head.appendChild(st);
+    }
+    const mk = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    };
+
+    const ov = mk("div", "sy-iv");
+    const img = mk("img");
+    img.draggable = false;
+    const bar = mk("div", "sy-iv-bar");
+    const pageChip = mk("div", "sy-iv-chip");
+    const zoomChip = mk("div", "sy-iv-chip", "");
+    const xBtn = mk("button", "sy-iv-x", "✕");
+    xBtn.title = "Close (Esc)";
+    bar.append(pageChip, zoomChip, xBtn);
+    const msg = mk("div", "sy-iv-msg", "Loading…");
+    const help = mk("div", "sy-iv-help",
+        "Ctrl + wheel: zoom · Drag image: move · Double-click: fit ↔ 100% · Click outside / Esc: close" +
+        (items.length > 1 ? " · ← →: other images" : ""));
+    ov.append(img, msg, bar, help);
+    document.body.appendChild(ov);
+
+    let idx = startIdx;
+    let natW = 0, natH = 0;          // 원본 크기
+    let scale = 1, tx = 0, ty = 0;   // 확대 배율, 이미지 왼쪽 위 위치
+    const MIN_SCALE = 0.05, MAX_SCALE = 8;
+
+    const vw = () => ov.clientWidth, vh = () => ov.clientHeight;
+    const fitScale = () => Math.min(1, (vw() - 40) / natW, (vh() - 40) / natH);
+
+    // 이미지가 화면보다 작으면 화면 안에, 크면 화면 가장자리가 비지 않게
+    function clamp() {
+        const w = natW * scale, h = natH * scale;
+        tx = w <= vw() ? Math.min(Math.max(tx, 0), vw() - w) : Math.min(0, Math.max(tx, vw() - w));
+        ty = h <= vh() ? Math.min(Math.max(ty, 0), vh() - h) : Math.min(0, Math.max(ty, vh() - h));
+    }
+    function apply() {
+        clamp();
+        img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+        zoomChip.textContent = `${Math.round(scale * 100)}%`;
+    }
+    function setScale(newScale, cx, cy) {   // (cx, cy) 지점을 기준으로 확대
+        newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+        tx = cx - (cx - tx) * (newScale / scale);
+        ty = cy - (cy - ty) * (newScale / scale);
+        scale = newScale;
+        apply();
+    }
+    function fit() {
+        scale = fitScale();
+        tx = (vw() - natW * scale) / 2;
+        ty = (vh() - natH * scale) / 2;
+        apply();
+    }
+
+    function show(i) {
+        idx = (i + items.length) % items.length;
+        pageChip.textContent = `${idx + 1} / ${items.length}`;
+        pageChip.style.display = items.length > 1 ? "" : "none";
+        msg.textContent = "Loading…"; msg.style.display = "";
+        img.style.visibility = "hidden";
+        img.onload = () => {
+            natW = img.naturalWidth; natH = img.naturalHeight;
+            img.style.width = natW + "px"; img.style.height = natH + "px";
+            msg.style.display = "none";
+            img.style.visibility = "visible";
+            fit();
+        };
+        img.onerror = () => { msg.textContent = "Could not load the image."; };
+        img.src = imageUrl(items[idx]);
+    }
+
+    // ── 닫기 ──
+    const close = () => {
+        ov.remove();
+        document.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("resize", onResize);
+    };
+    xBtn.addEventListener("click", close);
+
+    // ── 키보드: Esc 닫기, ← → 넘기기 (ComfyUI 단축키로 넘어가지 않게) ──
+    const onKey = (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") { e.preventDefault(); close(); }
+        else if (e.key === "ArrowLeft" && items.length > 1) { e.preventDefault(); show(idx - 1); }
+        else if (e.key === "ArrowRight" && items.length > 1) { e.preventDefault(); show(idx + 1); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    const onResize = () => apply();
+    window.addEventListener("resize", onResize);
+
+    // ── 휠: Ctrl = 확대/축소, 그냥 = 이동 ──
+    ov.addEventListener("wheel", (e) => {
+        e.preventDefault();             // 브라우저 자체 확대·스크롤 막기
+        e.stopPropagation();
+        if (!natW) return;
+        if (e.ctrlKey || e.metaKey) {
+            const r = ov.getBoundingClientRect();
+            setScale(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+        } else {
+            tx -= e.shiftKey ? e.deltaY : e.deltaX;
+            ty -= e.shiftKey ? 0 : e.deltaY;
+            apply();
+        }
+    }, { passive: false });
+
+    // ── 이미지를 끌어서 이동 ──
+    img.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        img.setPointerCapture?.(e.pointerId);
+        img.classList.add("drag");
+        const sx = e.clientX, sy = e.clientY, tx0 = tx, ty0 = ty;
+        const move = (ev) => { tx = tx0 + ev.clientX - sx; ty = ty0 + ev.clientY - sy; apply(); };
+        const up = () => {
+            img.classList.remove("drag");
+            img.removeEventListener("pointermove", move);
+            img.removeEventListener("pointerup", up);
+            img.removeEventListener("pointercancel", up);
+        };
+        img.addEventListener("pointermove", move);
+        img.addEventListener("pointerup", up);
+        img.addEventListener("pointercancel", up);
+    });
+
+    // ── 더블클릭: 화면 맞춤 ↔ 100% ──
+    img.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        const r = ov.getBoundingClientRect();
+        const f = fitScale();
+        if (Math.abs(scale - 1) < 0.01 && Math.abs(f - 1) > 0.01) fit();
+        else setScale(1, e.clientX - r.left, e.clientY - r.top);
+    });
+
+    // ── 이미지 밖(배경) 클릭 = 닫기 ──
+    let downOnBg = false;
+    ov.addEventListener("pointerdown", (e) => { downOnBg = e.target === ov; });
+    ov.addEventListener("click", (e) => {
+        if (downOnBg && e.target === ov) close();
+        downOnBg = false;
+    });
+
+    show(startIdx);
 }
 
 function makeSuggestedName() {
@@ -221,6 +434,21 @@ app.registerExtension({
             const [x, y, w, h] = getButtonRect(this);
             const enabled = !!getCurrentImageInfo(this);
 
+            // View 버튼 (Save 왼쪽)
+            const [vx, vy, vw, vh] = getViewButtonRect(this);
+            ctx.save();
+            ctx.fillStyle = enabled ? "#2b5ea8" : "#444";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(vx, vy, vw, vh, 4);
+            else ctx.rect(vx, vy, vw, vh);
+            ctx.fill();
+            ctx.fillStyle = enabled ? "#ffffff" : "#888";
+            ctx.font = "12px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("View", vx + vw / 2, vy + vh / 2 + 1);
+            ctx.restore();
+
             ctx.save();
             ctx.fillStyle = enabled ? "#2f7d4f" : "#444";
             ctx.beginPath();
@@ -246,6 +474,11 @@ app.registerExtension({
                     saveImageAs(this);
                     return true; // 노드가 끌려가지 않도록 클릭을 여기서 끝냄
                 }
+                const [vx, vy, vw, vh] = getViewButtonRect(this);
+                if (px >= vx && px <= vx + vw && py >= vy && py <= vy + vh) {
+                    openViewer(this);
+                    return true;
+                }
             }
             return origMouseDown?.apply(this, arguments);
         };
@@ -255,6 +488,10 @@ app.registerExtension({
         nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
             const r = origMenu?.apply(this, arguments);
             options.unshift({
+                content: "🔍 View image",
+                disabled: !getCurrentImageInfo(this),
+                callback: () => openViewer(this),
+            }, {
                 content: "💾 Save image as...",
                 disabled: !getCurrentImageInfo(this),
                 callback: () => saveImageAs(this),
