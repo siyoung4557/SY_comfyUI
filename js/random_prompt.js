@@ -123,8 +123,8 @@ const CSS_RP = `
 .sy-rp-wdlg .sy-rp-pm { width:44px; height:42px; font-size:20px; cursor:pointer; border-radius:6px; color:inherit;
   border:1px solid var(--border-color,#555); background:rgba(0,0,0,.3); }
 .sy-rp-wdlg .sy-rp-pm:hover { border-color:#60a5fa; }
-.sy-rp-wdlg .sy-rp-quick { display:flex; flex-wrap:wrap; gap:6px; }
-.sy-rp-wdlg .sy-rp-quick button { flex:1 0 40px; padding:6px 0; cursor:pointer; border-radius:6px; color:inherit; font-size:13px;
+.sy-rp-wdlg .sy-rp-quick { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; }
+.sy-rp-wdlg .sy-rp-quick button { padding:6px 0; cursor:pointer; border-radius:6px; color:inherit; font-size:13px;
   border:1px solid var(--border-color,#555); background:transparent; }
 .sy-rp-wdlg .sy-rp-quick button:hover, .sy-rp-wdlg .sy-rp-quick button.on { border-color:#3b82f6; background:rgba(59,130,246,.2); }
 .sy-rp-wdlg .sy-rp-prev { text-align:center; font-size:13px; color:#cbd5e1; }
@@ -437,7 +437,7 @@ function openWeightDialog({ title, weight, preview, current, onOk }) {
     step.append(minus, input, plus);
 
     const quick = el("div", "sy-rp-quick");
-    const QUICK = [0, 0.5, 1, 2, 3, 5, 10];
+    const QUICK = [0, 1, 3, 5, 10, 30, 50, 70, 90, 100];
     const qBtns = QUICK.map((q) => {
         const b = el("button", "", String(q));
         b.addEventListener("click", () => { input.value = String(q); update(); input.focus(); });
