@@ -210,14 +210,21 @@ function openDialog({ title, small, resizable }) {
     box.appendChild(head);
     overlay.appendChild(box);
 
-    const close = () => overlay.remove();
+    // Esc: 창이 키보드 초점을 받기 전에 눌러도 닫히도록 문서 전체에서 받음 (맨 위 창만)
+    const onEsc = (e) => {
+        if (e.key !== "Escape") return;
+        const all = document.querySelectorAll(".sy-pl-overlay");
+        if (all[all.length - 1] !== overlay) return;
+        e.stopPropagation();
+        e.preventDefault();
+        close();
+    };
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onEsc, true); };
     x.addEventListener("click", close);
     // 입력 중 키가 ComfyUI 단축키(Delete=노드 삭제 등)로 넘어가지 않게 막음
-    overlay.addEventListener("keydown", (e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") close();
-    });
+    overlay.addEventListener("keydown", (e) => e.stopPropagation());
     overlay.addEventListener("keyup", (e) => e.stopPropagation());
+    document.addEventListener("keydown", onEsc, true);
     document.body.appendChild(overlay);
     return { box, close };
 }
@@ -476,6 +483,23 @@ function openWeightDialog({ title, weight, preview, current, onOk }) {
     setTimeout(() => { input.focus(); input.select(); }, 0);
 }
 
+// 가중치 전체 리셋 확인 창
+function openConfirmReset(onReset) {
+    const { box, close } = openDialog({ title: "Reset weights", small: true });
+    box.appendChild(el("div", "", "Reset all weights to 1?"));
+    const sub = el("div", "", "Every prompt will have an equal chance.");
+    sub.style.cssText = "font-size:12px;opacity:.65;";
+    box.appendChild(sub);
+    const foot = el("div", "sy-pl-foot");
+    const cancel = el("button", "sy-pl-btn", "Cancel");
+    const ok = el("button", "sy-pl-btn primary", "Reset");
+    foot.append(cancel, ok);
+    box.appendChild(foot);
+    cancel.addEventListener("click", close);
+    ok.addEventListener("click", () => { onReset(); close(); });
+    setTimeout(() => cancel.focus(), 0);
+}
+
 function openConfirmDelete(onDelete) {
     const { box, close } = openDialog({ title: "Delete", small: true });
     box.appendChild(el("div", "", "Delete this prompt?"));
@@ -537,8 +561,10 @@ function createRandomPromptWidget(node, inputName) {
     const list = el("div", "sy-pl-list");
     const warn = el("div", "sy-rp-warn", "All weights are 0 — every prompt has an equal chance.");
     const addBtn = el("button", "sy-pl-add", "+ Add Prompt");
+    const resetBtn = el("button", "sy-pl-bulk", "↺ All weights = 1");
+    resetBtn.title = "Reset every weight to 1 (equal chance)";
     const addRow = el("div", "sy-pl-addrow");
-    addRow.append(addBtn);
+    addRow.append(addBtn, resetBtn);
     root.append(list, warn, addRow);
     keepWheelInside(root);
     root.addEventListener("keydown", (e) => e.stopPropagation());
@@ -637,6 +663,7 @@ function createRandomPromptWidget(node, inputName) {
             row.append(side, card);
             list.appendChild(row);
         });
+        resetBtn.disabled = n === 0 || state.items.every((x) => x.weight === L.DEFAULT_WEIGHT);
         updatePercents();
         layout();
     }
@@ -660,6 +687,8 @@ function createRandomPromptWidget(node, inputName) {
         cancelAnimationFrame(rafId);
         rafId = requestAnimationFrame(layout);
     }).observe(list);
+
+    resetBtn.addEventListener("click", () => openConfirmReset(() => act(() => L.resetWeights(state))));
 
     addBtn.addEventListener("click", () => openEditor({
         heading: "Add Prompt", title: "", prompt: "", weight: L.DEFAULT_WEIGHT,

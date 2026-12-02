@@ -70,6 +70,12 @@ export function moveItem(s, i, dir) {
     return s;
 }
 
+// 모든 가중치를 기본값(1)으로
+export function resetWeights(s) {
+    for (const it of s.items) it.weight = DEFAULT_WEIGHT;
+    return s;
+}
+
 // 가져오기: 목록을 통째로 교체 (가중치는 모두 기본값 1)
 export function replaceAll(items) {
     const n = normalize({ items });

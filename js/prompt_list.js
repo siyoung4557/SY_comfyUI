@@ -178,14 +178,21 @@ function openDialog({ title, small, resizable }) {
     box.appendChild(head);
     overlay.appendChild(box);
 
-    const close = () => overlay.remove();
+    // Esc: 창이 키보드 초점을 받기 전에 눌러도 닫히도록 문서 전체에서 받음 (맨 위 창만)
+    const onEsc = (e) => {
+        if (e.key !== "Escape") return;
+        const all = document.querySelectorAll(".sy-pl-overlay");
+        if (all[all.length - 1] !== overlay) return;
+        e.stopPropagation();
+        e.preventDefault();
+        close();
+    };
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onEsc, true); };
     x.addEventListener("click", close);
     // 입력 중 키가 ComfyUI 단축키(Delete=노드 삭제 등)로 넘어가지 않게 막음
-    overlay.addEventListener("keydown", (e) => {
-        e.stopPropagation();
-        if (e.key === "Escape") close();
-    });
+    overlay.addEventListener("keydown", (e) => e.stopPropagation());
     overlay.addEventListener("keyup", (e) => e.stopPropagation());
+    document.addEventListener("keydown", onEsc, true);
     document.body.appendChild(overlay);
     return { box, close };
 }
