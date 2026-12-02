@@ -4,7 +4,7 @@
 //     (마지막으로 저장한 폴더를 기억해서 다음엔 그 폴더에서 창이 열림)
 //  3) 혹시 제목줄 버튼이 안 눌리는 버전을 대비해, 노드 우클릭 메뉴에도 같은 기능 추가
 //  4) Save 왼쪽 [View]: 이미지를 브라우저 창 전체로 크게 보기
-//     Ctrl+휠 = 확대/축소(마우스 위치 기준), 휠 = 위아래 이동, 이미지를 끌어서 이동,
+//     휠 = 확대/축소(마우스 위치 기준, Ctrl 필요 없음), 이미지를 끌어서 이동,
 //     이미지 밖 클릭·Esc·✕ = 닫기, 더블클릭 = 화면 맞춤 ↔ 100%, ← → = 다른 이미지(여러 장일 때)
 
 import { app } from "../../scripts/app.js";
@@ -147,7 +147,7 @@ function openViewer(node) {
     bar.append(pageChip, zoomChip, xBtn);
     const msg = mk("div", "sy-iv-msg", "Loading…");
     const help = mk("div", "sy-iv-help",
-        "Ctrl + wheel: zoom · Drag image: move · Double-click: fit ↔ 100% · Click outside / Esc: close" +
+        "Wheel: zoom · Drag image: move · Double-click: fit ↔ 100% · Click outside / Esc: close" +
         (items.length > 1 ? " · ← →: other images" : ""));
     ov.append(img, msg, bar, help);
     document.body.appendChild(ov);
@@ -221,19 +221,13 @@ function openViewer(node) {
     const onResize = () => apply();
     window.addEventListener("resize", onResize);
 
-    // ── 휠: Ctrl = 확대/축소, 그냥 = 이동 ──
+    // ── 휠: 항상 확대/축소 (Ctrl 없이도), 마우스 위치 기준 ──
     ov.addEventListener("wheel", (e) => {
         e.preventDefault();             // 브라우저 자체 확대·스크롤 막기
         e.stopPropagation();
         if (!natW) return;
-        if (e.ctrlKey || e.metaKey) {
-            const r = ov.getBoundingClientRect();
-            setScale(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
-        } else {
-            tx -= e.shiftKey ? e.deltaY : e.deltaX;
-            ty -= e.shiftKey ? 0 : e.deltaY;
-            apply();
-        }
+        const r = ov.getBoundingClientRect();
+        setScale(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
 
     // ── 이미지를 끌어서 이동 ──
