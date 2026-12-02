@@ -111,9 +111,24 @@ const CSS = `
 
 const CSS_RP = `
 /* 가중치 칸 + 확률 % (SY Random Prompt) */
-.sy-rp-weight { width:46px; height:20px; box-sizing:border-box; padding:0 4px; text-align:right; font-size:11px;
-  color:#e5e7eb; background:#151515; border:1px solid rgba(255,255,255,.35); border-radius:4px; }
-.sy-rp-weight:focus { outline:none; border-color:#60a5fa; }
+.sy-rp-weight { min-width:40px; height:20px; box-sizing:border-box; padding:0 7px; text-align:center; font-size:11px;
+  font-weight:bold; cursor:pointer; color:#e5e7eb; background:#151515; border:1px solid rgba(255,255,255,.35); border-radius:4px;
+  font-variant-numeric:tabular-nums; }
+.sy-rp-weight:hover { border-color:#60a5fa; color:#fff; }
+/* 가중치 입력 창 */
+.sy-rp-wdlg .sy-rp-step { display:flex; align-items:center; gap:8px; }
+.sy-rp-wdlg .sy-rp-step input { flex:1; min-width:0; text-align:center; font-size:20px; font-weight:bold; padding:8px; }
+.sy-rp-wdlg .sy-rp-step input { -moz-appearance:textfield; appearance:textfield; }
+.sy-rp-wdlg .sy-rp-step input::-webkit-inner-spin-button, .sy-rp-wdlg .sy-rp-step input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+.sy-rp-wdlg .sy-rp-pm { width:44px; height:42px; font-size:20px; cursor:pointer; border-radius:6px; color:inherit;
+  border:1px solid var(--border-color,#555); background:rgba(0,0,0,.3); }
+.sy-rp-wdlg .sy-rp-pm:hover { border-color:#60a5fa; }
+.sy-rp-wdlg .sy-rp-quick { display:flex; flex-wrap:wrap; gap:6px; }
+.sy-rp-wdlg .sy-rp-quick button { flex:1 0 40px; padding:6px 0; cursor:pointer; border-radius:6px; color:inherit; font-size:13px;
+  border:1px solid var(--border-color,#555); background:transparent; }
+.sy-rp-wdlg .sy-rp-quick button:hover, .sy-rp-wdlg .sy-rp-quick button.on { border-color:#3b82f6; background:rgba(59,130,246,.2); }
+.sy-rp-wdlg .sy-rp-prev { text-align:center; font-size:13px; color:#cbd5e1; }
+.sy-rp-wdlg .sy-rp-prev b { color:#93c5fd; }
 .sy-rp-pct { flex:0 0 auto; min-width:38px; text-align:right; font-size:11px; font-weight:bold; color:#93c5fd;
   font-variant-numeric:tabular-nums; }
 .sy-rp-pct.zero { color:#6b7280; font-weight:normal; }
@@ -408,6 +423,59 @@ function openEditor({ heading, title, prompt, weight, onSave }) {
     setTimeout(() => (origTitle ? pa : ti).focus(), 0);
 }
 
+// 가중치 입력 창: 숫자 입력 / − + 버튼 / 빠른 선택 / 바뀔 확률 미리 보기
+function openWeightDialog({ title, weight, preview, current, onOk }) {
+    const { box, close } = openDialog({ title: `Weight · ${title}`, small: true });
+    box.classList.add("sy-rp-wdlg");
+
+    const step = el("div", "sy-rp-step");
+    const minus = el("button", "sy-rp-pm", "−");
+    const input = el("input");
+    input.type = "number"; input.min = "0"; input.step = "0.1";
+    input.value = String(L.cleanWeight(weight));
+    const plus = el("button", "sy-rp-pm", "+");
+    step.append(minus, input, plus);
+
+    const quick = el("div", "sy-rp-quick");
+    const QUICK = [0, 0.5, 1, 2, 3, 5, 10];
+    const qBtns = QUICK.map((q) => {
+        const b = el("button", "", String(q));
+        b.addEventListener("click", () => { input.value = String(q); update(); input.focus(); });
+        quick.appendChild(b);
+        return b;
+    });
+
+    const prev = el("div", "sy-rp-prev");
+    const hint = el("div", "", "0 = never picked · Enter = OK");
+    hint.style.cssText = "text-align:center;font-size:11px;opacity:.6;";
+    const foot = el("div", "sy-pl-foot");
+    const cancel = el("button", "sy-pl-btn", "Cancel");
+    const ok = el("button", "sy-pl-btn primary", "OK");
+    foot.append(cancel, ok);
+    box.append(step, quick, prev, hint, foot);
+
+    const value = () => L.cleanWeight(input.value === "" ? 0 : input.value);
+    function update() {
+        const w = value();
+        const before = L.formatChance(current());
+        const after = L.formatChance(preview(w));
+        prev.innerHTML = "";
+        prev.append("Chance: ", Object.assign(document.createElement("span"), { textContent: before }),
+            " → ", Object.assign(document.createElement("b"), { textContent: after }));
+        qBtns.forEach((b, k) => b.classList.toggle("on", QUICK[k] === w));
+    }
+    const bump = (d) => { input.value = String(Math.max(0, Math.round((value() + d) * 1000) / 1000)); update(); input.focus(); };
+    minus.addEventListener("click", () => bump(-1));
+    plus.addEventListener("click", () => bump(+1));
+    input.addEventListener("input", update);
+    const done = () => { onOk(value()); close(); };
+    ok.addEventListener("click", done);
+    cancel.addEventListener("click", close);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(); });
+    update();
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+}
+
 function openConfirmDelete(onDelete) {
     const { box, close } = openDialog({ title: "Delete", small: true });
     box.appendChild(el("div", "", "Delete this prompt?"));
@@ -513,21 +581,23 @@ function createRandomPromptWidget(node, inputName) {
             fillHighlighted(title, it.title, searchTerm);
             title.title = it.title;
 
-            // 가중치 칸 + %
-            const wIn = el("input", "sy-rp-weight");
-            wIn.type = "number"; wIn.min = "0"; wIn.step = "0.1";
-            wIn.value = String(it.weight);
-            wIn.title = "Weight (chance = weight ÷ total, 0 = never picked)";
-            wIn.addEventListener("input", () => {
-                if (wIn.value === "") return;
-                L.setWeight(state, i, wIn.value);
-                updatePercents();
+            // 가중치 버튼 (누르면 가중치 입력 창) + %
+            const wIn = el("button", "sy-rp-weight", String(it.weight));
+            wIn.title = "Click to change weight (chance = weight ÷ total, 0 = never picked)";
+            wIn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openWeightDialog({
+                    title: it.title,
+                    weight: it.weight,
+                    preview: (w) => {     // 이 값으로 바꾸면 확률이 몇 %가 되는지
+                        const tmp = state.items.map((x, k) => ({ weight: k === i ? w : x.weight }));
+                        const { list: ch } = L.chances(tmp);
+                        return ch[i] ?? 0;
+                    },
+                    current: () => L.chances(state.items).list[i] ?? 0,
+                    onOk: (w) => act(() => L.setWeight(state, i, w)),
+                });
             });
-            wIn.addEventListener("change", () => {
-                L.setWeight(state, i, wIn.value === "" ? L.DEFAULT_WEIGHT : wIn.value);
-                changed();
-            });
-            wIn.addEventListener("pointerdown", (e) => e.stopPropagation());
             const pct = el("span", "sy-rp-pct");
             pctEls.push(pct);
 
