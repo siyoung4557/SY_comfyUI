@@ -142,7 +142,7 @@ const CSS_RP = `
 .sy-rp-wlabel input { width:90px !important; }
 `;
 
-function injectCSS() {
+export function injectCSS() {
     if (document.getElementById("sy-random-prompt-css")) return;
     const style = document.createElement("style");
     style.id = "sy-random-prompt-css";
@@ -150,7 +150,7 @@ function injectCSS() {
     document.head.appendChild(style);
 }
 
-function el(tag, cls, text) {
+export function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text !== undefined) e.textContent = text;
@@ -158,7 +158,7 @@ function el(tag, cls, text) {
 }
 
 // 스크롤 가능한 영역 안에서는 마우스 휠이 캔버스 확대/축소로 넘어가지 않게 함
-function keepWheelInside(root) {
+export function keepWheelInside(root) {
     root.addEventListener("wheel", (e) => {
         let t = e.target;
         while (t && t !== root.parentElement) {
@@ -240,7 +240,7 @@ function openDialog({ title, small, resizable }) {
     return { box, close };
 }
 
-function showToast(text) {
+export function showToast(text) {
     const t = el("div", "sy-pl-toast", text);
     document.body.appendChild(t);
     setTimeout(() => t.remove(), 1500);
@@ -442,7 +442,7 @@ function openEditor({ heading, title, prompt, weight, onSave }) {
 }
 
 // 가중치 입력 창: 숫자 입력 / − + 버튼 / 빠른 선택 / 바뀔 확률 미리 보기
-function openWeightDialog({ title, weight, preview, current, onOk }) {
+export function openWeightDialog({ title, weight, preview, current, onOk }) {
     const { box, close } = openDialog({ title: `Weight · ${title}`, small: true });
     box.classList.add("sy-rp-wdlg");
 
@@ -495,7 +495,7 @@ function openWeightDialog({ title, weight, preview, current, onOk }) {
 }
 
 // 가중치 전체 리셋 확인 창
-function openConfirmReset(onReset) {
+export function openConfirmReset(onReset) {
     const { box, close } = openDialog({ title: "Reset weights", small: true });
     box.appendChild(el("div", "", "Reset all weights to 1?"));
     const sub = el("div", "", "Every prompt will have an equal chance.");

@@ -6,6 +6,7 @@ from .preview_save_node import SYPreviewImage
 from .prompt_list_node import SYPromptList
 from .folder_io_node import SYLoadImageFolder, SYSaveImage
 from .random_prompt_node import SYRandomPrompt
+from .prompt_picker_node import SYPromptPicker
 
 # 내부 이름(키) -> 파이썬 클래스
 NODE_CLASS_MAPPINGS = {
@@ -14,6 +15,7 @@ NODE_CLASS_MAPPINGS = {
     "SYLoadImageFolder": SYLoadImageFolder,
     "SYSaveImage": SYSaveImage,
     "SYRandomPrompt": SYRandomPrompt,
+    "SYPromptPicker": SYPromptPicker,
 }
 
 # 화면에 보이는 노드 이름
@@ -23,6 +25,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SYLoadImageFolder": "SY Load Image Folder",
     "SYSaveImage": "SY Save Image",
     "SYRandomPrompt": "SY Random Prompt",
+    "SYPromptPicker": "SY Prompt Picker",
 }
 
 # 이 폴더 안의 js 폴더를 웹 화면에 자동으로 불러오게 합니다.
